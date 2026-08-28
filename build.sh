@@ -6,14 +6,26 @@ SECONDS=0
 IMAGE_NAME="sdrpp-brown-full-appimage"
 OUTPUT_DIR="$(pwd)/output"
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+UPSTREAM_REF="${UPSTREAM_REF:-master}"
+UPDATE_INFO="${UPDATE_INFO:-}"
 
 mkdir -p "$OUTPUT_DIR"
 
 echo "[+] Building Docker image..."
+echo "[+] Upstream ref: ${UPSTREAM_REF}"
+if [[ -n "${UPDATE_INFO}" ]]; then
+  echo "[+] AppImage update info: ${UPDATE_INFO}"
+fi
 
-docker build -t $IMAGE_NAME -f - "$SCRIPT_DIR" <<'EOF'
+docker build -t $IMAGE_NAME \
+  --build-arg "UPSTREAM_REF=${UPSTREAM_REF}" \
+  --build-arg "UPDATE_INFO=${UPDATE_INFO}" \
+  -f - "$SCRIPT_DIR" <<'EOF'
 # syntax=docker/dockerfile:1.4
 FROM debian:stable
+
+ARG UPSTREAM_REF=master
+ARG UPDATE_INFO=
 
 ENV DEBIAN_FRONTEND=noninteractive
 WORKDIR /build
@@ -87,7 +99,8 @@ RUN wget -q https://github.com/AppImage/AppImageKit/releases/download/continuous
 # -------------------------
 # Clone SDR++ Brown
 # -------------------------
-RUN git clone https://github.com/sannysanoff/SDRPlusPlusBrown.git
+RUN git clone https://github.com/sannysanoff/SDRPlusPlusBrown.git && \
+    cd SDRPlusPlusBrown && git checkout "$UPSTREAM_REF"
 
 # VOLK >= 3.1: rotator2 expects const lv_32fc_t* phase_inc, not by-value (Debian stable volk)
 RUN sed -i 's/rotator2_32fc((lv_32fc_t\*)_in->readBuf, (lv_32fc_t\*)_in->readBuf, phaseDelta,/rotator2_32fc((lv_32fc_t*)_in->readBuf, (lv_32fc_t*)_in->readBuf, \&phaseDelta,/' \
@@ -224,14 +237,21 @@ RUN cd /build/SDRPlusPlusBrown/build && \
         fi; \
     done && \
     test "$(stat -c%s AppDir/AppRun)" -gt 500 && \
-    ARCH=x86_64 APPIMAGE_EXTRACT_AND_RUN=1 ../../appimagetool-x86_64.AppImage AppDir
+    if [ -n "$UPDATE_INFO" ]; then \
+        ARCH=x86_64 APPIMAGE_EXTRACT_AND_RUN=1 ../../appimagetool-x86_64.AppImage -u "$UPDATE_INFO" AppDir; \
+    else \
+        ARCH=x86_64 APPIMAGE_EXTRACT_AND_RUN=1 ../../appimagetool-x86_64.AppImage AppDir; \
+    fi
 
 EOF
 
 echo "[+] Extracting AppImage..."
 
 docker run --rm -v "$OUTPUT_DIR:/output" $IMAGE_NAME \
-    bash -c "cp /build/SDRPlusPlusBrown/build/*.AppImage /output/"
+    bash -c 'shopt -s nullglob; \
+      files=(/build/SDRPlusPlusBrown/build/*.AppImage /build/SDRPlusPlusBrown/build/*.zsync); \
+      if [ ${#files[@]} -eq 0 ]; then echo "No AppImage artifacts found" >&2; exit 1; fi; \
+      cp -a "${files[@]}" /output/'
 
 echo "[+] Done!"
 echo "AppImage is in: $OUTPUT_DIR"

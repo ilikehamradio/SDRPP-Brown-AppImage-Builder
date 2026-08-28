@@ -84,6 +84,23 @@ Edit **`build.sh`** (Dockerfile heredoc) for image and CMake options, and **`app
 - **“Resource directory doesn’t exist”** after changing the wrapper: the squashfs must contain a **large** root **`AppRun`** (your `apprun.sh`), not linuxdeploy’s tiny hook. If an old **Docker layer** cached **`appimagetool`** against a pre-wrapper `AppDir`, rebuild without cache, e.g. run **`docker builder prune`** / **`docker build --no-cache`** for this image, then **`./build.sh`** again.
 - **Inspect the bundle**: `./Your.AppImage --appimage-extract` and check **`squashfs-root/AppRun`** (first lines should match `apprun.sh`) and **`Exec=`** in **`squashfs-root/sdrpp.desktop`** / **`usr/share/applications/sdrpp.desktop`**.
 
+## Automated builds (GitHub Actions)
+
+This repo includes [`.github/workflows/build-appimage.yml`](.github/workflows/build-appimage.yml), modeled after [MeshCore-Open-AppImage-Builder](https://github.com/ilikehamradio/MeshCore-Open-AppImage-Builder):
+
+- **Weekly schedule**: Mondays at 06:00 UTC
+- **Manual runs**: Actions → **Build SDR++ Brown AppImage** → **Run workflow**
+- **Upstream tracking**: reads the latest commit on `sannysanoff/SDRPlusPlusBrown` `master`
+- **Skip if unchanged**: publishes a release only when that commit has not been built yet (`upstream-abc1234` tag)
+- **Release assets**: `SDRPP-Brown-x86_64.AppImage` plus `.zsync` for Gear Lever auto-updates
+
+Optional environment variables for local or CI builds:
+
+| Variable | Purpose |
+|----------|---------|
+| `UPSTREAM_REF` | Git ref to build (branch, tag, or commit SHA). Default: `master` |
+| `UPDATE_INFO` | AppImage update URL embedded by `appimagetool -u` (see workflow for the Gear Lever pattern) |
+
 ## Credits and license
 
 - **SDR++ Brown** is a community fork of [SDR++](https://github.com/AlexandreRouma/SDRPlusPlus); see the upstream repository for authorship, features, and **license** (GPL-3.0).

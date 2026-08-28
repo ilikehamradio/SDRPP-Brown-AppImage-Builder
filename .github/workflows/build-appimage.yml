@@ -1,0 +1,97 @@
+name: Build SDR++ Brown AppImage
+
+on:
+  schedule:
+    - cron: "0 6 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-and-release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    steps:
+      - name: Checkout builder repo
+        uses: actions/checkout@v4
+
+      - name: Get latest upstream commit
+        id: upstream
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          SHA=$(gh api repos/sannysanoff/SDRPlusPlusBrown/commits/master --jq .sha)
+          SHORT=$(echo "$SHA" | cut -c1-7)
+          echo "sha=$SHA" >> "$GITHUB_OUTPUT"
+          echo "tag=upstream-$SHORT" >> "$GITHUB_OUTPUT"
+          echo "Upstream master: $SHA ($SHORT)"
+
+      - name: Check if we already released this commit
+        id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release view "${{ steps.upstream.outputs.tag }}" --repo "${{ github.repository }}" >/dev/null 2>&1; then
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+            echo "Already have release ${{ steps.upstream.outputs.tag }}; skipping."
+          else
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+            echo "No release for ${{ steps.upstream.outputs.tag }}; will build."
+          fi
+
+      - name: Build AppImage
+        if: steps.check.outputs.exists == 'false'
+        env:
+          UPSTREAM_REF: ${{ steps.upstream.outputs.sha }}
+          UPDATE_INFO: gh-releases-zsync|ilikehamradio|SDRPP-Brown-AppImage-Builder|latest|SDRPP-Brown-*x86_64.AppImage.zsync
+        run: |
+          chmod +x build.sh
+          ./build.sh
+
+      - name: Normalize artifact names
+        if: steps.check.outputs.exists == 'false'
+        run: |
+          shopt -s nullglob
+          apps=(output/*.AppImage)
+          zsyncs=(output/*.zsync)
+          shopt -u nullglob
+
+          if [ ${#apps[@]} -eq 0 ]; then
+            echo "No AppImage found in output/" >&2
+            exit 1
+          fi
+
+          cp "${apps[0]}" SDRPP-Brown-x86_64.AppImage
+          ls -lh SDRPP-Brown-x86_64.AppImage
+
+          if [ ${#zsyncs[@]} -gt 0 ]; then
+            cp "${zsyncs[0]}" SDRPP-Brown-x86_64.AppImage.zsync
+          else
+            echo "No .zsync from appimagetool; generating with zsyncmake" >&2
+            sudo apt-get update
+            sudo apt-get install -y zsync
+            zsyncmake -i SDRPP-Brown-x86_64.AppImage \
+              -u "https://github.com/${{ github.repository }}/releases/latest/download/SDRPP-Brown-x86_64.AppImage.zsync" \
+              SDRPP-Brown-x86_64.AppImage
+          fi
+
+          test -f SDRPP-Brown-x86_64.AppImage.zsync
+
+      - name: Publish GitHub Release
+        if: steps.check.outputs.exists == 'false'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="${{ steps.upstream.outputs.tag }}"
+          SHA="${{ steps.upstream.outputs.sha }}"
+          NOTES="AppImage built from [sannysanoff/SDRPlusPlusBrown](https://github.com/sannysanoff/SDRPlusPlusBrown) commit \`${SHA}\`.
+
+          - \`SDRPP-Brown-x86_64.AppImage\`
+          - \`SDRPP-Brown-x86_64.AppImage.zsync\` (Gear Lever / delta updates)"
+          gh release create "$TAG" \
+            SDRPP-Brown-x86_64.AppImage \
+            SDRPP-Brown-x86_64.AppImage.zsync \
+            --repo "${{ github.repository }}" \
+            --title "SDR++ Brown AppImage ($TAG)" \
+            --notes "$NOTES"
