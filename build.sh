@@ -47,6 +47,7 @@ RUN apt-get update && apt-get install -y \
     libfftw3-dev \
     libglfw3-dev \
     libvolk-dev \
+    liborc-0.4-dev \
     libusb-1.0-0-dev \
     librtlsdr-dev \
     libairspy-dev \
